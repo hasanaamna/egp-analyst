@@ -1,0 +1,46 @@
+{
+  "tool_serial": "EGP26-001",
+  "tool_size": "26 in",
+  "pipe": {
+    "od_mm": 660.4,
+    "wall_mm": 9.2,
+    "id_mm": 642.0
+  },
+  "hall_sensors": {
+    "count": 48,
+    "mcus": 3,
+    "per_mcu": 16,
+    "flappers": 12,
+    "halls_per_flapper": 4,
+    "naming": "Columns F1H1..F12H4 in the datalog; sensor number n = (flapper-1) x 4 + Hall, so sensor 17 = F5H1. F1P1..F12P4 are not used.",
+    "angle_assumption_deg": "(n-1) x 7.5, clockwise; to be confirmed against the tool drawing",
+    "calibrated": [
+      "F1H1-F1H4",
+      "F2H1-F2H4",
+      "F3H1-F3H2",
+      "F5H1-F5H4",
+      "F6H1-F6H4",
+      "F7H1-F7H2",
+      "F9H1-F9H4",
+      "F10H1-F10H4",
+      "F11H1-F11H2"
+    ],
+    "no_calibration": [
+      "F3H3",
+      "F3H4",
+      "F4H1-F4H4",
+      "F7H3",
+      "F7H4",
+      "F8H1-F8H4",
+      "F11H3",
+      "F11H4",
+      "F12H1-F12H4"
+    ]
+  },
+  "calibration_file": "reference/calibration_26_inch.csv (plates A-L, bore 660 to 605 mm, push 0 to 55 mm)",
+  "sample_rate_per_s": 1500,
+  "sample_rate_note": "working value; change in the app's top bar if the tool sheet differs",
+  "odometer": "Wheel MCU columns M1H1..M4H4 (M1P1..M4P4 not used); ODDO1..ODDO4, ScaledMnH1 and Oddometer_count_1..4 are logged but not used: distance is estimated from Hall activity and the assumed moving speed",
+  "csv_columns": "SerialNo (restarts at 0 in every file), ROLL, PITCH, YAW, ODDO1, ODDO1_SPEED, ODDO2, ODDO2_SPEED, VELOCITY, BATTERY_PERCENTAGE, BATTERY_VOLTAGE, TEMP1, TEMP2, Filename (raw file number), F1H1..F1H4, F1P1, ... F12H1..F12H4, F12P4, M1H1..M1H4, M1P1, ... M4H1..M4H4, M4P4, ScaledM1H1, Oddometer_count_1, ... ScaledM4H1, Oddometer_count_4, ODDO4, ODDO3",
+  "global_row": "row number counted over the loaded files: SerialNo restarts at 0 in every file"
+}

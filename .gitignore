@@ -1,0 +1,22 @@
+# data and outputs (kept off git)
+*.csv
+*.xlsx
+*.xls
+*.mcu
+*.bin
+*.log
+egp_engine.log
+backups/
+old/
+reports/
+plots/
+data/
+pipebook/
+*.before_*
+*.lnk
+node_modules/
+__pycache__/
+*.pyc
+.env
+desktop.ini
+Thumbs.db

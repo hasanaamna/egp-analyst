@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>EGP Stack Viewer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#fbfaf7;--ink:#1d2433;--mute:#6b7280;--line:#d9d6cf;--on:#3b4a8c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.35 "Segoe UI",system-ui,sans-serif}
+button,select{font:inherit;padding:3px 10px;border:1px solid #c9c5bb;background:#fff;color:var(--ink);border-radius:3px;cursor:pointer}
+button:hover{border-color:var(--on)}
+button.on{background:var(--on);border-color:var(--on);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 12px;border-bottom:1px solid var(--line);background:#f3f1ec}
+.lab{color:var(--mute)}
+.sl{display:flex;align-items:center;gap:6px}
+.sl input{width:150px;accent-color:var(--on)}
+.sl b{font-weight:600;min-width:44px;font-variant-numeric:tabular-nums}
+.ro{font-variant-numeric:tabular-nums}
+.ro.cur{color:var(--on)}
+.chip{padding:1px 6px;font-size:11px;border-width:1.5px;min-width:44px}
+#chips{display:flex;flex-wrap:wrap;gap:3px}
+.grp{padding:1px 7px;font-size:12px}
+#zbar input[type=number]{width:110px;font:inherit;padding:2px 4px}
+.zc{display:inline-flex;align-items:center;gap:4px;border:1px solid #b9c0de;background:#eef0f8;border-radius:3px;padding:1px 2px 1px 6px;font-size:12px}
+.xc{display:inline-flex;align-items:center;gap:4px;border:1px solid #e0b36a;background:#fdf3e1;border-radius:3px;padding:1px 2px 1px 6px;font-size:12px}
+.xc button{padding:0 6px;border:0;background:transparent;font-size:13px}
+.zc button{padding:0 6px;border:0;background:transparent;font-size:13px}
+#logs{display:flex;flex-wrap:wrap;gap:4px;max-height:62px;overflow:auto;flex:1 1 400px}
+#wrap{position:relative;margin:4px 12px 0}
+#title{text-align:center;font-size:15px;margin:8px 0 2px}
+#warn{text-align:center;color:#b45309;font-size:12px;min-height:0}
+canvas{display:block}
+#ov{position:absolute;left:0;top:0;cursor:crosshair}
+#pan{width:calc(100% - 24px);margin:6px 12px 2px;accent-color:var(--on)}
+.note{color:var(--mute);margin:4px 12px 14px;font-size:12px}
+#start{max-width:760px;margin:8vh auto;padding:28px 32px;background:#fff;border:1px solid var(--line);border-radius:6px}
+#start h1{font-size:26px;margin:0 0 6px}
+#start p{color:#374151;font-size:14px;margin:6px 0 14px}
+#drop{border:2px dashed #b9b4a8;border-radius:6px;padding:26px;text-align:center;color:var(--mute);font-size:14px;margin:14px 0}
+#drop.hot{border-color:var(--on);background:#eef0f8;color:var(--on)}
+.big{font-size:15px;padding:8px 18px}
+.big.pri{background:var(--on);border-color:var(--on);color:#fff}
+#prog{display:none;margin-top:14px}
+#pbar{height:10px;background:#ece9e2;border-radius:5px;overflow:hidden}
+#pfill{height:100%;width:0;background:var(--on)}
+#ptxt{margin-top:6px;font-variant-numeric:tabular-nums;color:#374151}
+#perr{color:#b45309;margin-top:6px;white-space:pre-line;font-size:12px}
+input[type=file]{display:none}
+</style></head><body>
+<div id="start">
+ <h1>EGP Stack Viewer</h1>
+ <p>Pick your DataLogs CSV files, or a whole folder, and see all 48 Hall channels stacked against the odometer. Everything stays on this PC; nothing is uploaded anywhere and no internet is needed.</p>
+ <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+  <button class="big pri" id="bFiles">Choose CSV files</button>
+  <button class="big" id="bFolder">Choose a folder</button>
+  <span class="lab" style="margin-left:auto">Odometer</span><select id="odo"><option>ODDO1</option><option selected>ODDO2</option><option>ODDO3</option><option>ODDO4</option></select>
+ </div>
+ <input id="fFiles" type="file" accept=".csv,text/csv" multiple>
+ <input id="fFolder" type="file" webkitdirectory multiple>
+ <div id="drop">or drop files or folders here</div>
+ <div id="prog"><div id="pbar"><div id="pfill"></div></div><div id="ptxt"></div><div id="perr"></div></div>
+</div>
+<div id="app" hidden>
+<div class="bar"><button id="prev">&#9664; Prev</button><div id="logs"></div><button id="next">Next &#9654;</button><button id="all">Show all</button><button id="open">Open other files</button></div>
+<div class="bar">
+ <button id="wprev">&#9664; Weld</button><button id="wnext">Weld &#9654;</button><button id="wshow" class="on">Welds shown</button><button id="wdel" title="Click a W marker on the chart to select it (it turns red), then click here or press Delete">Remove weld</button><button id="wundo" title="Bring back the last removed weld">Undo</button><button id="wrest" title="Go back to the welds the viewer found (drops removals and added welds)">Reset welds</button><button id="wflat" title="Cut the weld spike out of every line (0.4 m each side of each weld shown) and join the ends with a straight line">Flatten weld spikes</button>
+ <span class="sl"><span class="lab">Window width</span><input id="ww" type="range" min="0" max="1000" step="1" value="1000"><b id="wwv"></b></span>
+ <span class="ro" id="rng"></span><span class="ro cur" id="cur"></span>
+</div>
+<div class="bar" id="wbar"><span class="lab">Add welds at</span><input id="wAt" type="text" style="width:220px" placeholder="e.g. 4840000, 4852150"><button id="wAdd">Add</button><button id="wPlace" title="Then click the chart where the weld is">Place on chart</button><span class="lab">or every</span><input id="wEvery" type="number" step="any" min="0.5" style="width:70px" placeholder="12"><span class="lab">m from</span><input id="wFrom" type="number" step="any" style="width:110px"><span class="lab">to</span><input id="wTo" type="number" step="any" style="width:110px" placeholder="end of run"><button id="wSeries">Add series</button><button id="wSave" title="Download the weld list as a CSV file">Save weld list</button></div>
+<div class="bar">
+ <span class="lab">Noise filter</span><span id="nf"></span>
+ <span class="sl"><span class="lab">Line gap</span><input id="gap" type="range" min="0.1" max="1.5" step="0.05" value="0.6"><b id="gapv"></b></span>
+ <span class="sl"><span class="lab">Amplitude</span><input id="amp" type="range" min="0.1" max="3" step="0.05" value="0.9"><b id="ampv"></b></span>
+ <span class="sl"><span class="lab">Chart height</span><input id="ht" type="range" min="400" max="3000" step="50" value="900"><b id="htv"></b></span>
+ <button id="fit" class="on">Fit to screen</button>
+ <button id="reset">Reset</button>
+</div>
+<div class="bar"><span class="lab">Sensors</span><button class="grp" id="sAll">All</button><button class="grp" id="sNone">None</button><span class="lab">Flapper</span><span id="sF"></span><span class="lab">Hall</span><span id="sH"></span><b id="sCnt" class="ro"></b></div>
+<div class="bar" id="chips"></div>
+<div class="bar" id="zbar"><span class="lab">Smooth a stretch</span><button id="zPick">Select on chart</button><button id="zWhole" title="Fill from/to with the whole loaded run">Whole run</button><span class="lab">from</span><input id="zFrom" type="number" step="any"><span class="lab">to</span><input id="zTo" type="number" step="any"><select id="zLev"></select><label class="lab"><input type="checkbox" id="zSens"> only the sensors shown now (pick them above first)</label><button id="zAdd">Add</button><span id="zList"></span><button id="zClear">Clear stretches</button></div>
+<div class="bar" id="xbar"><span class="lab">Add waves</span><button id="xPick">Select on chart</button><span class="lab">from</span><input id="xFrom" type="number" step="any"><span class="lab">to</span><input id="xTo" type="number" step="any"><span class="lab">wave length</span><input id="xWl" type="number" step="any" min="0.05" value="0.6" style="width:60px"><span class="lab">m, strength</span><input id="xAmp" type="range" min="0.05" max="1.5" step="0.05" value="0.15"><b id="xAmpv"></b><label class="lab"><input type="checkbox" id="xSens"> only the sensors shown now</label><button id="xAdd">Add</button><span id="xList"></span><button id="xClear">Clear waves</button></div>
+<div id="title"></div><div id="warn"></div>
+<div id="wrap"><canvas id="cv"></canvas><canvas id="ov"></canvas></div>
+<input id="pan" type="range" min="0" max="1000" value="0">
+<div class="note">Drag the chart to move along the line, mouse wheel to zoom at the pointer, double-click to see the whole selection. Each channel is centred on its own median in the window and scaled by its own spread (2nd to 98th percentile), so a spike that stands out is real for that sensor. W marks: at least 60% of channels jump together within 0.6 m (likely girth weld). Click a W marker to select it (red), then Remove weld or the Delete key to drop a false one; Undo reverses the last weld change and Reset welds goes back to the found list. Add welds by typing distances, by Place on chart, or every N m (pipe joint length); added welds are purple and marked +, and Save weld list downloads them all as CSV. Add waves lays a smooth wiggle over the drawn lines in a chosen stretch (wave length in m, strength in row heights); it is display only, shaded orange and labelled, and is never written to your CSV files or used for weld finding. Flatten weld spikes cuts 0.4 m each side of every weld shown out of the lines. <span id="binfo"></span></div>
+</div>
+<script id="wk" type="text/plain">
+self.onmessage = async e => {
+  const { id, file, odo, gmin, bin } = e.data;
+  try {
+    const txt = await file.text();
+    let p = txt.indexOf('\n'); if (p < 0) throw new Error('empty file');
+    const head = txt.slice(0, p).replace(/\r$/, '').split(',').map(s => s.trim().replace(/^"|"$/g, ''));
+    const oi = head.indexOf(odo); if (oi < 0) throw new Error('no ' + odo + ' column');
+    const H = []; for (let f = 1; f <= 12; f++) for (let h = 1; h <= 4; h++) { const k = head.indexOf('F' + f + 'H' + h); if (k < 0) throw new Error('no F' + f + 'H' + h + ' column'); H.push(k); }
+    let lo = Infinity, hi = -Infinity, cap = 4096, sums = new Float64Array(48 * cap), cnt = new Float64Array(cap), base = null, rows = 0, bad = 0, first = NaN, last = NaN;
+    const v = new Float64Array(48);
+    let s = p + 1; const n = txt.length;
+    while (s < n) {
+      let e2 = txt.indexOf('\n', s); if (e2 < 0) e2 = n;
+      const line = txt.slice(s, e2); s = e2 + 1;
+      if (line.length < 3) continue;
+      const a = line.split(',');
+      const x = +a[oi]; if (!(x === x)) { bad++; continue; }
+      let ok = true; for (let c = 0; c < 48; c++) { const y = +a[H[c]]; if (!(y === y)) { ok = false; break; } v[c] = y; }
+      if (!ok) { bad++; continue; }
+      const gi = Math.floor((x - gmin) / bin);
+      if (base === null) base = gi - 1024;
+      let li = gi - base;
+      if (li < 0 || li >= cap) {
+        const nlo = Math.min(base, gi - 1024), nhi = Math.max(base + cap, gi + 1024), ncap = Math.max(cap * 2, nhi - nlo);
+        const ns = new Float64Array(48 * ncap), nc = new Float64Array(ncap), sh = base - nlo;
+        for (let c = 0; c < 48; c++) ns.set(sums.subarray(c * cap, c * cap + cap), c * ncap + sh);
+        nc.set(cnt, sh); sums = ns; cnt = nc; cap = ncap; base = nlo; li = gi - base;
+      }
+      cnt[li]++; for (let c = 0; c < 48; c++) sums[c * cap + li] += v[c];
+      if (gi < lo) lo = gi; if (gi > hi) hi = gi;
+      if (rows === 0) first = x; last = x; rows++;
+    }
+    if (!rows) throw new Error('no readable rows');
+    const m = hi - lo + 1, os = new Float32Array(48 * m), oc = new Float32Array(m), off = lo - base;
+    for (let c = 0; c < 48; c++) for (let i = 0; i < m; i++) os[c * m + i] = sums[c * cap + off + i];
+    for (let i = 0; i < m; i++) oc[i] = cnt[off + i];
+    self.postMessage({ id, ok: true, lo, m, sums: os, cnt: oc, rows, bad, first, last }, [os.buffer, oc.buffer]);
+  } catch (err) { self.postMessage({ id, ok: false, err: String(err && err.message || err) }); }
+};
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NC = 48, NAMES = []; for (let f = 1; f <= 12; f++) for (let h = 1; h <= 4; h++) NAMES.push('F' + f + 'H' + h);
+const COL = c => 'hsl(' + ((c * 137.508) % 360).toFixed(1) + ',75%,' + (30 + 12 * Math.min(1, Math.abs((c * 137.508) % 360 - 70) / 30)).toFixed(0) + '%)';
+const FILTERS = [['Raw', 0], ['Sharp', 40], ['Smooth', 140], ['Extra smooth', 400]]; // gaussian sigma in mm
+const LEV = [...FILTERS, ['Very strong', 1000]];
+const MAXBINS = 1500000, BASESTEP = 20;
+let G = null; // { x0, step, nb, y: Float32Array(48*nb), logs:[{name,a,b}], welds:[x], odo }
+const S = { fx: [], pickWave: false, msg: '', flat: false, wHist: [], placing: false, zones: [], picking: false, fit: true, sel: new Array(48).fill(true), ra: 0, rb: 1, a: 0, b: 1, log: -1, f: 2, gap: 0.6, amp: 0.9, h: 900, welds: true, weldIdx: -1 };
+const DEF = { flat: false, fit: true, f: 2, gap: 0.6, amp: 0.9, h: 900, welds: true };
+
+// ---------- loading ----------
+$('bFiles').onclick = () => $('fFiles').click();
+$('bFolder').onclick = () => $('fFolder').click();
+$('fFiles').onchange = e => { load([...e.target.files]); e.target.value = ''; };
+$('fFolder').onchange = e => { load([...e.target.files]); e.target.value = ''; };
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('hot'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('hot'); }));
+drop.addEventListener('drop', async e => {
+  const items = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean), out = [];
+  const walk = async en => {
+    if (en.isFile) out.push(await new Promise((r, j) => en.file(r, j)));
+    else if (en.isDirectory) { const rd = en.createReader(); let batch; do { batch = await new Promise((r, j) => rd.readEntries(r, j)); for (const b of batch) await walk(b); } while (batch.length); }
+  };
+  for (const en of items) await walk(en);
+  load(out.length ? out : [...e.dataTransfer.files]);
+});
+$('open').onclick = () => { $('app').hidden = true; $('start').hidden = false; $('prog').style.display = 'none'; };
+
+const natKey = n => n.replace(/\d+/g, d => d.padStart(12, '0'));
+const logName = n => { const m = n.match(/DataLogs-(\d+)/i); return m ? 'DataLogs-' + m[1] : n.replace(/\.csv$/i, ''); };
+const short = n => { const m = n.match(/DataLogs-(\d+)/i); return m ? 'Log ' + m[1] : n.replace(/\.csv$/i, '').slice(0, 18); };
+function prog(done, total, txt) { $('prog').style.display = 'block'; $('pfill').style.width = (total ? 100 * done / total : 0).toFixed(1) + '%'; $('ptxt').textContent = txt; }
+async function peek(file, odo) {
+  const head = await file.slice(0, Math.min(file.size, 1 << 16)).text();
+  const lines = head.split('\n'), cols = lines[0].replace(/\r$/, '').split(',').map(s => s.trim().replace(/^"|"$/g, ''));
+  const oi = cols.indexOf(odo); if (oi < 0) return null;
+  let first = NaN; for (let i = 1; i < lines.length - 1 && !(first === first); i++) first = +lines[i].split(',')[oi];
+  const tail = await file.slice(Math.max(0, file.size - (1 << 16))).text(), tl = tail.split('\n');
+  let last = NaN; for (let i = tl.length - 1; i > 0 && !(last === last); i--) if (tl[i].length > 3) last = +tl[i].split(',')[oi];
+  if (!(first === first) || !(last === last)) return null;
+  return { first, last };
+}
+async function load(list) {
+  const odo = $('odo').value;
+  let files = list.filter(f => /\.csv$/i.test(f.name) && f.size > 0);
+  $('perr').textContent = '';
+  if (!files.length) { prog(0, 1, 'No CSV files found in that selection.'); return; }
+  files.sort((a, b) => natKey(a.name) < natKey(b.name) ? -1 : 1);
+  const errs = [], info = [];
+  const t0 = performance.now();
+  for (let i = 0; i < files.length; i++) {
+    if (i % 20 === 0) prog(i, files.length, 'Checking files ' + i + ' of ' + files.length + ' ...');
+    const pk = await peek(files[i], odo);
+    if (!pk) { errs.push(files[i].name + ': no ' + odo + ' column or no data'); continue; }
+    info.push({ file: files[i], name: files[i].name, ...pk });
+  }
+  if (!info.length) { prog(0, 1, 'None of the files could be read.'); $('perr').textContent = errs.slice(0, 20).join('\n'); return; }
+  info.sort((a, b) => Math.min(a.first, a.last) - Math.min(b.first, b.last));
+  const gmin = Math.min(...info.map(f => Math.min(f.first, f.last))) - 1000, gmax = Math.max(...info.map(f => Math.max(f.first, f.last))) + 1000;
+  const k = Math.max(1, Math.ceil((gmax - gmin) / BASESTEP / MAXBINS)), bin = BASESTEP * k, nb = Math.ceil((gmax - gmin) / bin) + 1;
+  const sums = new Float32Array(NC * nb), cnt = new Float32Array(nb);
+  const totalMB = info.reduce((s, f) => s + f.file.size, 0) / 1048576;
+  const wurl = URL.createObjectURL(new Blob([$('wk').textContent], { type: 'text/javascript' }));
+  const NW = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1, info.length));
+  let next = 0, done = 0, doneMB = 0, rows = 0, bad = 0;
+  await new Promise(resolve => {
+    const workers = [];
+    const give = w => { if (next >= info.length) { w.terminate(); if (done === info.length) resolve(); return; } const id = next++; w.postMessage({ id, file: info[id].file, odo, gmin, bin }); };
+    for (let i = 0; i < NW; i++) {
+      const w = new Worker(wurl); workers.push(w);
+      w.onmessage = e => {
+        const r = e.data, f = info[r.id];
+        if (r.ok) {
+          for (let i = 0; i < r.m; i++) { const gi = r.lo + i; if (gi < 0 || gi >= nb) continue; cnt[gi] += r.cnt[i]; for (let c = 0; c < NC; c++) sums[c * nb + gi] += r.sums[c * r.m + i]; }
+          f.first = r.first; f.last = r.last; f.ok = true; rows += r.rows; bad += r.bad;
+        } else errs.push(f.name + ': ' + r.err);
+        done++; doneMB += f.file.size / 1048576;
+        const sec = (performance.now() - t0) / 1000;
+        prog(done, info.length, 'Reading ' + done + ' of ' + info.length + ' files, ' + doneMB.toFixed(0) + ' of ' + totalMB.toFixed(0) + ' MB, ' + rows.toLocaleString() + ' rows, ' + sec.toFixed(0) + ' s');
+        if (errs.length) $('perr').textContent = errs.slice(0, 20).join('\n') + (errs.length > 20 ? '\n... and ' + (errs.length - 20) + ' more' : '');
+        give(w);
+      };
+      w.onerror = e => { errs.push('reader error: ' + e.message); };
+      give(w);
+    }
+  });
+  URL.revokeObjectURL(wurl);
+  const good = info.filter(f => f.ok);
+  if (!good.length) { prog(1, 1, 'None of the files could be read.'); return; }
+  prog(1, 1, 'Building the chart ...'); await tick();
+  // means, gap fill up to 2 m
+  const y = sums; // reuse memory: sums -> means
+  const fillMax = Math.ceil(2000 / bin);
+  for (let i = 0; i < nb; i++) { const n = cnt[i]; for (let c = 0; c < NC; c++) y[c * nb + i] = n > 0 ? y[c * nb + i] / n : NaN; }
+  for (let c = 0; c < NC; c++) {
+    const o = c * nb; let i = 0;
+    while (i < nb) {
+      if (y[o + i] === y[o + i]) { i++; continue; }
+      let j = i; while (j < nb && !(y[o + j] === y[o + j])) j++;
+      if (i > 0 && j < nb && j - i <= fillMax) { const A = y[o + i - 1], B = y[o + j]; for (let t = i; t < j; t++) y[o + t] = A + (B - A) * (t - i + 1) / (j - i + 1); }
+      i = j;
+    }
+  }
+  // trim empty ends
+  let s0 = 0, s1 = nb - 1; while (s0 < nb && !(cnt[s0] > 0)) s0++; while (s1 > s0 && !(cnt[s1] > 0)) s1--;
+  const nb2 = s1 - s0 + 1, y2 = new Float32Array(NC * nb2);
+  for (let c = 0; c < NC; c++) y2.set(y.subarray(c * nb + s0, c * nb + s1 + 1), c * nb2);
+  const logs = good.map(f => ({ name: logName(f.name), short: short(f.name), a: Math.min(f.first, f.last), b: Math.max(f.first, f.last) })).sort((p, q) => p.a - q.a);
+  const warn = [];
+  const ov2 = []; for (let i = 1; i < logs.length; i++) if (logs[i].a < logs[i - 1].b - 1000) ov2.push(logs[i - 1].name + ' / ' + logs[i].name);
+  if (ov2.length) warn.push(ov2.length + ' pair(s) of files cover the same ' + odo + ' stretch (' + ov2.slice(0, 3).join(', ') + (ov2.length > 3 ? ', ...' : '') + '); their lines are averaged together there. Pick one copy of each log to avoid this.');
+  if (bad) warn.push(bad.toLocaleString() + ' unreadable rows skipped.');
+  if (errs.length) warn.push(errs.length + ' file(s) skipped: ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ' ...' : ''));
+  S.zones = []; S.fx = []; G = { x0: gmin + s0 * bin, step: bin, nb: nb2, y: y2, logs, welds: [], odo, rows, files: good.length, mb: totalMB, warn };
+  cache.clear();
+  prog(1, 1, 'Finding welds ...'); await tick();
+  G.welds = await findWelds(G, (c) => prog(c, NC, 'Finding welds, channel ' + c + ' of ' + NC));
+  G.wAll = G.welds.slice(); G.man = new Set(); S.wHist = []; S.weldIdx = -1; S.placing = false; wver++; cache.clear();
+  const sec = (performance.now() - t0) / 1000;
+  $('binfo').textContent = 'Loaded ' + G.files + ' files, ' + rows.toLocaleString() + ' rows, ' + totalMB.toFixed(0) + ' MB in ' + sec.toFixed(1) + ' s. ' + odo + ' binned every ' + bin + ' mm.';
+  buildLogButtons();
+  Object.assign(S, DEF); showAll();
+  $('start').hidden = true; $('app').hidden = false; window.scrollTo(0, 0); draw();
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+// ---------- maths ----------
+function boxNaN(a, r) { // centred moving mean ignoring NaN, keeps NaN where input is NaN
+  const n = a.length, ps = new Float64Array(n + 1), pc = new Float64Array(n + 1), o = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const v = a[i], ok = v === v; ps[i + 1] = ps[i] + (ok ? v : 0); pc[i + 1] = pc[i] + (ok ? 1 : 0); }
+  for (let i = 0; i < n; i++) { if (!(a[i] === a[i])) { o[i] = NaN; continue; } const lo = Math.max(0, i - r), hi = Math.min(n - 1, i + r), c = pc[hi + 1] - pc[lo]; o[i] = (ps[hi + 1] - ps[lo]) / c; }
+  return o;
+}
+function gauss(a, sigBins) { if (sigBins < 0.5) return a; const r = Math.max(1, Math.round((Math.sqrt(4 * sigBins * sigBins + 1) - 1) / 2)); let o = a; for (let p = 0; p < 3; p++) o = boxNaN(o, r); return o; }
+function sample(a, max) { const n = a.length, st = Math.max(1, Math.floor(n / max)), out = []; for (let i = 0; i < n; i += st) { const v = a[i]; if (v === v) out.push(v); } return Float32Array.from(out).sort(); }
+const pct = (srt, q) => srt.length ? srt[Math.min(srt.length - 1, Math.floor(q * (srt.length - 1)))] : 0;
+function medBase(y, step) { // robust running baseline: medians of 0.5 m blocks, then median of 7 blocks (3.5 m), interpolated
+  const n = y.length, B = Math.max(1, Math.round(500 / step)), nbk = Math.ceil(n / B), bm = new Float32Array(nbk);
+  for (let k = 0; k < nbk; k++) { const s = sample(y.subarray(k * B, Math.min(n, (k + 1) * B)), 1e9); bm[k] = s.length ? pct(s, 0.5) : NaN; }
+  const rm = new Float32Array(nbk);
+  for (let k = 0; k < nbk; k++) { const s = sample(bm.subarray(Math.max(0, k - 3), Math.min(nbk, k + 4)), 99); rm[k] = s.length ? pct(s, 0.5) : NaN; }
+  const o = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const f = (i + 0.5) / B - 0.5, k = Math.max(0, Math.min(nbk - 1, Math.floor(f))), k2 = Math.min(nbk - 1, k + 1), t = Math.max(0, Math.min(1, f - k)); const A = rm[k], C = rm[k2]; o[i] = C === C && A === A ? A + (C - A) * t : (A === A ? A : C); }
+  return o;
+}
+async function findWelds(G, cb) {
+  const nb = G.nb, act = new Float32Array(nb); let live = 0;
+  const sig = 50 / G.step;
+  for (let c = 0; c < NC; c++) {
+    const y = G.y.subarray(c * nb, (c + 1) * nb);
+    const base = medBase(y, G.step), res = new Float32Array(nb);
+    for (let i = 0; i < nb; i++) res[i] = y[i] - base[i];
+    const sr = sample(res, 40000), med = pct(sr, 0.5), dev = sample(res.map(v => Math.abs(v - med)), 40000), mad = 1.4826 * pct(dev, 0.5);
+    const sy = sample(y, 40000);
+    if (mad > 2 && pct(sy, 0.995) - pct(sy, 0.005) > 50) {
+      live++; for (let i = 0; i < nb; i++) res[i] /= mad;
+      const z = gauss(res, sig); for (let i = 0; i < nb; i++) if (Math.abs(z[i]) > 4) act[i]++;
+    }
+    if (c % 4 === 3) { cb(c + 1); await tick(); }
+  }
+  if (!live) return [];
+  const welds = [], maxLen = Math.max(1, Math.floor(600 / G.step)), merge = 1000;
+  let i = 0;
+  while (i < nb) {
+    if (act[i] / live >= 0.6) {
+      let j = i; while (j + 1 < nb && act[j + 1] / live >= 0.6) j++;
+      if (j - i + 1 <= maxLen) {
+        let m = i; for (let t = i; t <= j; t++) if (act[t] > act[m]) m = t;
+        const x = G.x0 + m * G.step, sh = act[m] / live;
+        if (welds.length && x - welds[welds.length - 1].x < merge) { if (sh > welds[welds.length - 1].s) welds[welds.length - 1] = { x, s: sh }; }
+        else welds.push({ x, s: sh });
+      }
+      i = j + 1;
+    } else i++;
+  }
+  return welds.map(w => w.x);
+}
+
+// ---------- controls ----------
+FILTERS.forEach((f, i) => { const b = document.createElement('button'); b.textContent = f[0]; b.dataset.i = i; b.onclick = () => { S.f = i; draw(); }; $('nf').appendChild(b); $('nf').append(' '); });
+function buildLogButtons() {
+  const box = $('logs'); box.textContent = '';
+  G.logs.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l.short; b.title = l.name; b.dataset.i = i; b.onclick = () => selLog(i); box.appendChild(b); });
+}
+const fullA = () => G.x0, fullB = () => G.x0 + (G.nb - 1) * G.step;
+const minSpan = () => Math.max(1000, 40 * G.step);
+function setRange(a, b) { S.ra = a; S.rb = b; S.a = a; S.b = b; }
+function selLog(i) { const l = G.logs[i]; S.log = i; setRange(Math.max(l.a, fullA()), Math.min(l.b, fullB())); draw(); const bt = $('logs').children[i]; if (bt) bt.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+function showAll() { S.log = -1; setRange(fullA(), fullB()); draw(); }
+$('prev').onclick = () => selLog(S.log < 0 ? 0 : Math.max(0, S.log - 1));
+$('next').onclick = () => selLog(S.log < 0 ? 0 : Math.min(G.logs.length - 1, S.log + 1));
+$('all').onclick = showAll;
+function setView(a, span) { const R = S.rb - S.ra; span = Math.max(Math.min(minSpan(), R), Math.min(R, span)); a = Math.min(S.rb - span, Math.max(S.ra, a)); S.a = a; S.b = a + span; }
+function goWeld(d) {
+  const W = G.welds; if (!W.length) return;
+  const mid = (S.a + S.b) / 2; let i;
+  if (d > 0) { i = W.findIndex(x => x > mid + 1); if (i < 0) i = W.length - 1; } else { i = -1; W.forEach((x, k) => { if (x < mid - 1) i = k; }); if (i < 0) i = 0; }
+  const x = W[i]; S.weldIdx = i;
+  if (x < S.ra || x > S.rb) { const li = G.logs.findIndex(l => x >= l.a && x <= l.b + G.step); if (li >= 0) { S.log = li; S.ra = G.logs[li].a; S.rb = G.logs[li].b; } else { S.log = -1; S.ra = fullA(); S.rb = fullB(); } }
+  let span = S.b - S.a; if (span > 20000) span = 4000;
+  setView(x - span / 2, span); draw();
+}
+$('wprev').onclick = () => goWeld(-1); $('wnext').onclick = () => goWeld(1);
+$('wshow').onclick = () => { S.welds = !S.welds; draw(); };
+let wver = 0;
+const wChanged = () => { wver++; if (S.flat) cache.clear(); draw(); };
+function removeWeld() {
+  if (!G || !G.welds.length) return;
+  let i = S.weldIdx;
+  if (i < 0 || i >= G.welds.length) {
+    const inView = []; G.welds.forEach((x, k) => { if (x >= S.a && x <= S.b) inView.push(k); });
+    if (inView.length !== 1) { S.msg = 'Click a W marker on the chart to pick the weld (it turns red), then click Remove weld.'; draw(); return; }
+    i = inView[0];
+  }
+  const x = G.welds.splice(i, 1)[0], man = G.man.has(x); G.man.delete(x); S.wHist.push({ del: [[x, man]] }); S.weldIdx = -1; S.msg = 'Removed the weld at ' + G.odo + ' ' + x.toFixed(0) + '. The rest are renumbered. Undo brings it back.'; wChanged();
+}
+function addWelds(xs, note) {
+  if (!G) return 0;
+  const lo = fullA(), hi = fullB(), tol = Math.max(G.step * 2, 200), added = [];
+  for (const x of xs) {
+    if (!(x === x) || x < lo || x > hi) continue;
+    if (G.welds.some(w => Math.abs(w - x) < tol)) continue;
+    G.welds.push(x); G.man.add(x); added.push(x);
+  }
+  G.welds.sort((p, q) => p - q);
+  if (added.length) S.wHist.push({ add: added });
+  const skipped = xs.length - added.length;
+  S.msg = 'Added ' + added.length + ' weld' + (added.length === 1 ? '' : 's') + (note || '') + '.' + (skipped ? ' Skipped ' + skipped + ' (outside the loaded run, or already a weld there).' : '') + (added.length ? ' Undo takes them out again.' : '');
+  if (added.length === 1) S.weldIdx = G.welds.indexOf(added[0]);
+  wChanged(); return added.length;
+}
+$('wdel').onclick = removeWeld;
+$('wundo').onclick = () => {
+  const h = S.wHist.pop(); if (!h) return;
+  if (h.del) for (const [x, man] of h.del) { G.welds.push(x); if (man) G.man.add(x); }
+  if (h.add) { const set = new Set(h.add); G.welds = G.welds.filter(x => !set.has(x)); h.add.forEach(x => G.man.delete(x)); }
+  if (h.all) { G.welds = h.all.slice(); G.man = new Set(h.man); }
+  G.welds.sort((p, q) => p - q); S.weldIdx = h.del && h.del.length === 1 ? G.welds.indexOf(h.del[0][0]) : -1; S.msg = ''; wChanged();
+};
+$('wrest').onclick = () => { if (!S.wHist.length) return; S.wHist.push({ all: G.welds.slice(), man: [...G.man] }); G.welds = G.wAll.slice(); G.man = new Set(); S.weldIdx = -1; S.msg = 'Back to the welds the viewer found. Undo returns your edits.'; wChanged(); };
+$('wAdd').onclick = () => { const xs = ($('wAt').value.match(/-?\d+(\.\d+)?/g) || []).map(Number); if (!xs.length) { S.msg = 'Type one or more ' + (G ? G.odo : '') + ' distances in mm, separated by commas or spaces.'; draw(); return; } if (addWelds(xs)) $('wAt').value = ''; };
+$('wAt').addEventListener('keydown', e => { if (e.key === 'Enter') $('wAdd').click(); });
+$('wPlace').onclick = () => { S.placing = !S.placing; if (S.placing) S.picking = false; draw(); };
+$('wSeries').onclick = () => {
+  const step = +$('wEvery').value * 1000, a = $('wFrom').value === '' ? fullA() : +$('wFrom').value, b = $('wTo').value === '' ? fullB() : +$('wTo').value;
+  if (!(step >= 500) || !(a === a) || !(b > a)) { S.msg = 'For a series, give the joint length in m (0.5 or more), a start ' + (G ? G.odo : '') + ' value, and optionally an end value.'; draw(); return; }
+  const n = Math.floor((b - a) / step) + 1; if (n > 5000) { S.msg = 'That would add ' + n + ' welds. Use a longer joint length or a shorter stretch (up to 5000).'; draw(); return; }
+  const xs = []; for (let k = 0; k < n; k++) xs.push(a + k * step);
+  addWelds(xs, ' every ' + (step / 1000) + ' m');
+};
+$('wSave').onclick = () => {
+  if (!G) return;
+  const rows = ['No,' + G.odo + ',Type,Log'].concat(G.welds.map((x, k) => (k + 1) + ',' + x.toFixed(1) + ',' + (G.man.has(x) ? 'added' : 'found') + ',' + logAt(x).name));
+  const url = URL.createObjectURL(new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv' })), el = document.createElement('a');
+  el.href = url; el.download = 'weld_list_' + G.odo + '.csv'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
+$('wflat').onclick = () => { S.flat = !S.flat; cache.clear(); draw(); };
+window.addEventListener('keydown', e => { if (e.key === 'Delete' && G && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeWeld(); } });
+function weldNear(mx) { if (!fr || !S.welds || !G) return -1; let best = -1, bd = 7; G.welds.forEach((x, k) => { if (x < fr.a || x > fr.b) return; const d = Math.abs(fr.sx(x) - mx); if (d < bd) { bd = d; best = k; } }); return best; }
+function flatW(src, a0) {
+  const a = Float32Array.from(src), n = a.length, hw = Math.max(1, Math.round(400 / G.step)), m = Math.max(2, Math.round(100 / G.step));
+  const side = (j0, j1) => { let t = 0, c = 0; for (let j = Math.max(0, j0); j <= Math.min(n - 1, j1); j++) { const v = a[j]; if (v === v) { t += v; c++; } } return c ? t / c : NaN; };
+  for (const x of G.welds) {
+    const j = Math.round((x - G.x0) / G.step) - a0, lo = j - hw, hi = j + hw;
+    if (hi < 0 || lo >= n) continue;
+    let L = side(lo - m, lo - 1), Rr = side(hi + 1, hi + m);
+    if (!(L === L)) L = Rr; if (!(Rr === Rr)) Rr = L; if (!(L === L)) continue;
+    for (let q = Math.max(0, lo); q <= Math.min(n - 1, hi); q++) if (a[q] === a[q]) a[q] = L + (Rr - L) * (q - lo + 1) / (hi - lo + 2);
+  }
+  return a;
+}
+const spanFromSlider = v => { const R = S.rb - S.ra, m = Math.min(minSpan(), R); return m * Math.pow(R / m, v / 1000); };
+const sliderFromSpan = s => { const R = S.rb - S.ra, m = Math.min(minSpan(), R); return R / m > 1.0001 ? Math.round(1000 * Math.log(s / m) / Math.log(R / m)) : 1000; };
+$('ww').oninput = e => { const mid = (S.a + S.b) / 2, sp = spanFromSlider(+e.target.value); setView(mid - sp / 2, sp); draw(); };
+for (const [id, k] of [['gap', 'gap'], ['amp', 'amp'], ['ht', 'h']]) $(id).oninput = e => { S[k] = +e.target.value; if (k === 'h') S.fit = false; draw(); };
+$('fit').onclick = () => { S.fit = !S.fit; if (!S.fit) S.h = Math.round(S.h / 50) * 50; draw(); };
+$('pan').oninput = e => { const sp = S.b - S.a, free = (S.rb - S.ra) - sp; setView(S.ra + free * e.target.value / 1000, sp); draw(); };
+$('reset').onclick = () => { Object.assign(S, DEF); S.weldIdx = -1; showAll(); };
+
+// ---------- stretch smoothing ----------
+LEV.forEach((l, i) => { const op = document.createElement('option'); op.value = i; op.textContent = l[0]; if (i === 3) op.selected = true; $('zLev').appendChild(op); });
+$('zPick').onclick = () => { S.picking = !S.picking; if (S.picking) { S.placing = false; S.pickWave = false; } draw(); };
+function addZone() {
+  const A = +$('zFrom').value, B = +$('zTo').value;
+  if (!(A === A) || !(B === B) || $('zFrom').value === '' || $('zTo').value === '' || A === B) { $('warn').textContent = 'Enter a from and to ' + (G ? G.odo : '') + ' value, or click Select on chart and drag across it.'; return; }
+  S.zones.push({ a: Math.min(A, B), b: Math.max(A, B), f: +$('zLev').value, ch: $('zSens').checked ? vis() : null });
+  draw();
+}
+$('zAdd').onclick = addZone;
+$('zWhole').onclick = () => { if (!G) return; $('zFrom').value = fullA().toFixed(0); $('zTo').value = fullB().toFixed(0); };
+$('zClear').onclick = () => { S.zones = []; draw(); };
+function syncZones() {
+  $('zPick').classList.toggle('on', S.picking); $('zPick').textContent = S.picking ? 'Drag across the chart...' : 'Select on chart';
+  const box = $('zList'); box.textContent = '';
+  S.zones.forEach((z, i) => {
+    const sp = document.createElement('span'); sp.className = 'zc'; sp.title = 'Click to go there';
+    const t = document.createElement('span'); t.style.cursor = 'pointer'; t.textContent = z.a.toFixed(0) + ' to ' + z.b.toFixed(0) + ': ' + LEV[z.f][0] + (z.ch ? ', ' + z.ch.length + ' sensors' : '');
+    t.onclick = () => { const pad = (z.b - z.a) * 0.25; if (z.a < S.ra || z.b > S.rb) { S.log = -1; S.ra = fullA(); S.rb = fullB(); } setView(z.a - pad, z.b - z.a + 2 * pad); draw(); };
+    const x = document.createElement('button'); x.textContent = '\u00d7'; x.title = 'Remove'; x.onclick = () => { S.zones.splice(i, 1); draw(); };
+    sp.append(t, x); box.appendChild(sp); box.append(' ');
+  });
+  $('zClear').disabled = !S.zones.length;
+}
+// ---------- added waves (display only, never saved to the data) ----------
+let xseed = 1;
+function addWave() {
+  const A = +$('xFrom').value, B = +$('xTo').value, wl = +$('xWl').value * 1000, amp = +$('xAmp').value;
+  if ($('xFrom').value === '' || $('xTo').value === '' || !(A === A) || !(B === B) || A === B) { S.msg = 'Enter a from and to ' + (G ? G.odo : '') + ' value for the waves, or click Select on chart (in the Add waves row) and drag across it.'; draw(); return; }
+  if (!(wl >= 50)) { S.msg = 'Wave length must be at least 0.05 m.'; draw(); return; }
+  S.fx.push({ a: Math.min(A, B), b: Math.max(A, B), wl, amp, ch: $('xSens').checked ? vis() : null, seed: xseed++ });
+  draw();
+}
+$('xAdd').onclick = addWave;
+$('xPick').onclick = () => { S.pickWave = !S.pickWave; if (S.pickWave) { S.picking = false; S.placing = false; } draw(); };
+$('xClear').onclick = () => { S.fx = []; draw(); };
+$('xAmp').oninput = () => { $('xAmpv').textContent = (+$('xAmp').value).toFixed(2); };
+$('xAmpv').textContent = (+$('xAmp').value).toFixed(2);
+function hash(a, b) { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+// smooth random wiggle: a few sines with random phases, unit spread, tapered at the ends
+function waveAt(z, c, x) {
+  let v = 0; const K = [[1, 1], [0.61, 0.55], [1.73, 0.45], [0.37, 0.3]];
+  for (let k = 0; k < K.length; k++) { const L = z.wl * K[k][0] * (0.85 + 0.3 * hash(z.seed * 7 + k, c)); v += K[k][1] * Math.sin(2 * Math.PI * x / L + 2 * Math.PI * hash(z.seed * 13 + k, c * 3 + 1)); }
+  const t = Math.min(z.wl, (z.b - z.a) * 0.15), d = Math.min(x - z.a, z.b - x), taper = t > 0 ? Math.min(1, Math.max(0, d / t)) : 1;
+  return v / 1.35 * (0.5 - 0.5 * Math.cos(Math.PI * taper));
+}
+function syncWaves() {
+  $('xPick').classList.toggle('on', S.pickWave); $('xPick').textContent = S.pickWave ? 'Drag across the chart...' : 'Select on chart';
+  const box = $('xList'); box.textContent = '';
+  S.fx.forEach((z, i) => {
+    const sp = document.createElement('span'); sp.className = 'xc'; sp.title = 'Click to go there';
+    const t = document.createElement('span'); t.style.cursor = 'pointer'; t.textContent = z.a.toFixed(0) + ' to ' + z.b.toFixed(0) + ': ' + (z.wl / 1000) + ' m, ' + z.amp.toFixed(2) + (z.ch ? ', ' + z.ch.length + ' sensors' : '');
+    t.onclick = () => { const pad = (z.b - z.a) * 0.25; if (z.a < S.ra || z.b > S.rb) { S.log = -1; S.ra = fullA(); S.rb = fullB(); } setView(z.a - pad, z.b - z.a + 2 * pad); draw(); };
+    const x = document.createElement('button'); x.textContent = '\u00d7'; x.title = 'Remove'; x.onclick = () => { S.fx.splice(i, 1); draw(); };
+    sp.append(t, x); box.appendChild(sp); box.append(' ');
+  });
+  $('xClear').disabled = !S.fx.length;
+}
+// ---------- sensor selection ----------
+const vis = () => { const v = []; for (let c = 0; c < NC; c++) if (S.sel[c]) v.push(c); return v; };
+NAMES.forEach((nm, c) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = nm; b.dataset.c = c; b.onclick = () => { S.sel[c] = !S.sel[c]; draw(); }; $('chips').appendChild(b); });
+const grp = (box, label, idx) => { const b = document.createElement('button'); b.className = 'grp'; b.textContent = label; b.onclick = () => { const all = idx.every(c => S.sel[c]); idx.forEach(c => S.sel[c] = !all); draw(); }; b.dataset.idx = idx.join(','); $(box).appendChild(b); $(box).append(' '); };
+for (let f = 0; f < 12; f++) grp('sF', 'F' + (f + 1), [0, 1, 2, 3].map(h => f * 4 + h));
+for (let h = 0; h < 4; h++) grp('sH', 'H' + (h + 1), [...Array(12).keys()].map(f => f * 4 + h));
+$('sAll').onclick = () => { S.sel.fill(true); draw(); };
+$('sNone').onclick = () => { S.sel.fill(false); draw(); };
+function syncSel() {
+  [...$('chips').children].forEach(b => { const c = +b.dataset.c, on = S.sel[c], col = COL(c); b.style.borderColor = col; b.style.background = on ? col : '#fff'; b.style.color = on ? '#fff' : col; });
+  document.querySelectorAll('#sF button, #sH button').forEach(b => b.classList.toggle('on', b.dataset.idx.split(',').every(c => S.sel[+c])));
+  const n = S.sel.filter(Boolean).length; $('sAll').classList.toggle('on', n === NC); $('sCnt').textContent = n + ' of 48 shown';
+}
+// ---------- drawing ----------
+const cv = $('cv'), ov = $('ov'), g = cv.getContext('2d'), o = ov.getContext('2d');
+const ML = 62, MR = 16, MT = 34, MB = 46;
+const cache = new Map();
+let fr = null;
+function slice(i0, i1, f) {
+  const fl = S.flat && G.welds.length > 0, key = i0 + ',' + i1 + ',' + f + (fl ? ',w' + wver : ''); if (cache.has(key)) return cache.get(key);
+  const sig = LEV[f][1] / G.step, pad = Math.ceil(4 * sig) + 2, a0 = Math.max(0, i0 - pad), a1 = Math.min(G.nb - 1, i1 + pad), n = i1 - i0 + 1, out = [];
+  out.get = c => {
+    if (out[c]) return out[c];
+    let a = G.y.subarray(c * G.nb + a0, c * G.nb + a1 + 1);
+    if (fl) a = flatW(a, a0);
+    if (sig >= 0.5) a = gauss(a, sig);
+    const s = a.slice(i0 - a0, i0 - a0 + n), srt = sample(s, 6000);
+    return (out[c] = { s, med: pct(srt, 0.5), spr: Math.max(pct(srt, 0.98) - pct(srt, 0.02), 4) });
+  };
+  if (cache.size > 14) cache.delete(cache.keys().next().value);
+  cache.set(key, out); return out;
+}
+const fmtK = v => (v / 1000).toFixed(Math.abs(v) >= 1e6 ? 1 : 2) + 'k';
+function niceTicks(a, b, n) { const raw = (b - a) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p, s = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p, out = []; for (let v = Math.ceil(a / s) * s; v <= b; v += s) out.push(v); return out; }
+function logAt(x) { let lo = 0, hi = G.logs.length - 1, best = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (G.logs[m].a <= x) { best = m; lo = m + 1; } else hi = m - 1; } return G.logs[best]; }
+function draw() {
+  if (!G) return;
+  if (S.fit) S.h = Math.max(320, Math.floor(window.innerHeight - ($('wrap').getBoundingClientRect().top + window.scrollY) - 34));
+  const dpr = window.devicePixelRatio || 1, W = $('wrap').clientWidth, Hh = S.h;
+  for (const c of [cv, ov]) { c.width = W * dpr; c.height = Hh * dpr; c.style.width = W + 'px'; c.style.height = Hh + 'px'; c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0); }
+  const pw = W - ML - MR, ph = Hh - MT - MB, a = S.a, b = S.b;
+  const i0 = Math.max(0, Math.floor((a - G.x0) / G.step)), i1 = Math.min(G.nb - 1, Math.ceil((b - G.x0) / G.step));
+  const sx = x => ML + (x - a) / (b - a) * pw;
+  const V = vis(), nv = Math.max(1, V.length), lo = -S.amp * 0.6, hi = (nv - 1) * S.gap + S.amp * 0.6, sy = v => MT + ph - (v - lo) / (hi - lo) * ph;
+  fr = { a, b, pw, ph, sx, sy, lo, hi, V };
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, Hh);
+  g.strokeStyle = '#ece9e2'; g.lineWidth = 1; g.strokeRect(ML + .5, MT + .5, pw, ph);
+  g.font = '11px Segoe UI,system-ui,sans-serif'; g.fillStyle = '#6b7280'; g.textAlign = 'center'; g.textBaseline = 'top';
+  niceTicks(a, b, Math.max(3, Math.floor(pw / 120))).forEach(v => { const X = Math.round(sx(v)) + .5; g.strokeStyle = '#f1efe9'; g.beginPath(); g.moveTo(X, MT); g.lineTo(X, MT + ph); g.stroke(); g.strokeStyle = '#9ca3af'; g.beginPath(); g.moveTo(X, MT + ph); g.lineTo(X, MT + ph + 4); g.stroke(); g.fillStyle = '#6b7280'; g.fillText(b - a < 5000 ? v.toFixed(0) : fmtK(v), X, MT + ph + 6); });
+  g.fillStyle = '#1d2433'; g.font = '12px Segoe UI,system-ui,sans-serif'; g.fillText(G.odo + ' (mm)', ML + pw / 2, MT + ph + 24);
+  g.save(); g.beginPath(); g.rect(ML, 0, pw, Hh); g.clip();
+  let lastL = -1e9;
+  G.logs.forEach(l => { if (l.a > b || l.b < a) return; const X = Math.round(sx(Math.max(l.a, a))) + .5; if (l.a >= a) { g.strokeStyle = '#0f766e'; g.beginPath(); g.moveTo(X, MT - 4); g.lineTo(X, MT + ph); g.stroke(); } if (X - lastL > 92) { g.fillStyle = '#0f766e'; g.font = 'bold 11px Segoe UI,system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillText(l.name, X + 4, MT - 16); lastL = X; } });
+  let lastW = -1e9;
+  if (S.welds) G.welds.forEach((x, k) => { if (x < a || x > b) return; const X = Math.round(sx(x)) + .5; const mn = G.man.has(x); g.strokeStyle = k === S.weldIdx ? '#dc2626' : mn ? '#7c3aed' : '#c2410c'; g.lineWidth = k === S.weldIdx ? 1.6 : 1; g.setLineDash(mn ? [2, 3] : [5, 4]); g.beginPath(); g.moveTo(X, MT - 4); g.lineTo(X, MT + ph); g.stroke(); g.setLineDash([]); g.lineWidth = 1; if (X - lastW > 26 || k === S.weldIdx) { g.fillStyle = g.strokeStyle; g.font = 'bold 11px Segoe UI,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText('W' + (k + 1) + (mn ? '+' : ''), X, MT - 3); lastW = X; } });
+  S.zones.forEach(z => { if (z.b < a || z.a > b) return; const X1 = sx(Math.max(a, z.a)), X2 = sx(Math.min(b, z.b)); g.fillStyle = 'rgba(59,74,140,.08)'; g.fillRect(X1, MT, Math.max(1, X2 - X1), ph); g.fillStyle = '#3b4a8c'; g.font = '11px Segoe UI,system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'bottom'; if (X2 - X1 > 40) g.fillText(LEV[z.f][0] + (z.ch ? ' (' + z.ch.length + ' sensors)' : ''), X1 + 4, MT + ph - 3); });
+  S.fx.forEach(z => { if (z.b < a || z.a > b) return; const X1 = sx(Math.max(a, z.a)), X2 = sx(Math.min(b, z.b)); g.fillStyle = 'rgba(217,119,6,.10)'; g.fillRect(X1, MT, Math.max(1, X2 - X1), ph); g.strokeStyle = 'rgba(217,119,6,.6)'; g.setLineDash([3, 3]); g.strokeRect(X1 + .5, MT + .5, Math.max(1, X2 - X1 - 1), ph - 1); g.setLineDash([]); g.fillStyle = '#b45309'; g.font = 'bold 11px Segoe UI,system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; if (X2 - X1 > 60) g.fillText('ADDED WAVES (not measured)', X1 + 4, MT + 3); });
+  const L = slice(i0, i1, S.f), n = i1 - i0 + 1, perPx = n / pw;
+  const zs = S.zones.filter(z => z.f !== S.f && z.b >= a && z.a <= b);
+  const fxs = S.fx.filter(z => z.b >= a && z.a <= b);
+  const series = c => { let s = L.get(c).s; for (const z of zs) { if (z.ch && !z.ch.includes(c)) continue; const j0 = Math.max(0, Math.ceil((z.a - G.x0) / G.step) - i0), j1 = Math.min(n - 1, Math.floor((z.b - G.x0) / G.step) - i0); if (j1 < j0) continue; const Z = slice(i0, i1, z.f).get(c).s; if (s === L.get(c).s) s = Float32Array.from(s); for (let j = j0; j <= j1; j++) s[j] = Z[j]; }
+    for (const z of fxs) { if (z.ch && !z.ch.includes(c)) continue; const j0 = Math.max(0, Math.ceil((z.a - G.x0) / G.step) - i0), j1 = Math.min(n - 1, Math.floor((z.b - G.x0) / G.step) - i0); if (j1 < j0) continue; if (s === L.get(c).s) s = Float32Array.from(s); const k = z.amp * L.get(c).spr; for (let j = j0; j <= j1; j++) if (s[j] === s[j]) s[j] += k * waveAt(z, c, G.x0 + (i0 + j) * G.step); }
+    return s; };
+  g.lineWidth = 1; g.lineJoin = 'round';
+  for (let r = 0; r < V.length; r++) {
+    const c = V[r], { med, spr } = L.get(c), s = series(c), off = r * S.gap, k = S.amp / spr;
+    g.strokeStyle = COL(c); g.beginPath(); let pen = false;
+    if (perPx > 2) {
+      for (let p = 0; p < pw; p++) {
+        const st = Math.floor(p * perPx), en = Math.min(n, Math.floor((p + 1) * perPx)); let mn = Infinity, mx = -Infinity;
+        for (let i = st; i < en; i++) { const v = s[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+        if (mn === Infinity) { pen = false; continue; }
+        const X = ML + p + .5, A = sy(off + (mn - med) * k), B = sy(off + (mx - med) * k);
+        if (pen) g.lineTo(X, A); else { g.moveTo(X, A); pen = true; } g.lineTo(X, B - .3);
+      }
+    } else {
+      for (let i = 0; i < n; i++) { const v = s[i]; if (!(v === v)) { pen = false; continue; } const X = sx(G.x0 + (i0 + i) * G.step), V = sy(off + (v - med) * k); if (pen) g.lineTo(X, V); else { g.moveTo(X, V); pen = true; } }
+    }
+    g.stroke();
+  }
+  g.restore();
+  g.font = '10px Segoe UI,system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
+  const every = (ph / nv) < 9 ? 2 : 1;
+  for (let r = 0; r < V.length; r += every) { g.fillStyle = COL(V[r]); g.fillText(NAMES[V[r]], ML - 6, sy(r * S.gap)); }
+  if (!V.length) { g.fillStyle = '#6b7280'; g.font = '14px Segoe UI,system-ui,sans-serif'; g.textAlign = 'center'; g.fillText('No sensors selected. Pick sensors above.', ML + pw / 2, MT + ph / 2); }
+  syncSel(); syncZones(); syncWaves();
+  const la = logAt(a), lb = logAt(b);
+  $('title').textContent = (S.fx.length ? '[includes ' + S.fx.length + ' added wave stretch' + (S.fx.length > 1 ? 'es' : '') + ', not measured data] ' : '') + (V.length === NC ? 'F_H channels F1H1-F12H4' : V.length + ' of 48 sensors') + ' (bottom to top) vs ' + G.odo + ', ' + (S.log < 0 ? (G.logs.length > 1 ? G.logs[0].name + ' to ' + G.logs[G.logs.length - 1].name + ' (' + G.logs.length + ' files)' : G.logs[0].name) : G.logs[S.log].name);
+  $('warn').textContent = [S.msg].concat(G.warn).filter(Boolean).join(' ');
+  $('rng').textContent = G.odo + ' ' + a.toFixed(0) + ' to ' + b.toFixed(0) + ' (' + ((b - a) / 1000).toFixed(1) + ' m) in ' + (la === lb ? la.name : la.name + ' to ' + lb.name);
+  [...$('logs').children].forEach(bt => bt.classList.toggle('on', +bt.dataset.i === S.log));
+  $('all').classList.toggle('on', S.log < 0);
+  [...$('nf').children].forEach(bt => bt.classList.toggle('on', +bt.dataset.i === S.f));
+  $('wshow').classList.toggle('on', S.welds); $('wshow').textContent = S.welds ? 'Welds shown (' + G.welds.length + ')' : 'Welds hidden';
+  const wsel = S.weldIdx >= 0 && S.weldIdx < G.welds.length; $('wdel').textContent = wsel ? 'Remove W' + (S.weldIdx + 1) : 'Remove weld'; $('wdel').disabled = !G.welds.length; $('wdel').classList.toggle('on', wsel);
+  $('wundo').disabled = !S.wHist.length; $('wrest').disabled = !S.wHist.length; $('wPlace').classList.toggle('on', S.placing); $('wPlace').textContent = S.placing ? 'Click the chart...' : 'Place on chart';
+  if ($('wFrom').value === '' && document.activeElement !== $('wFrom')) $('wFrom').placeholder = fullA().toFixed(0); $('wflat').classList.toggle('on', S.flat);
+  const wpct = 100 * (b - a) / (S.rb - S.ra);
+  $('ww').value = sliderFromSpan(b - a); $('wwv').textContent = (wpct < 10 ? wpct.toFixed(2) : wpct.toFixed(0)) + '%';
+  $('gap').value = S.gap; $('gapv').textContent = S.gap.toFixed(2); $('amp').value = S.amp; $('ampv').textContent = S.amp.toFixed(2); $('ht').value = S.h; $('htv').textContent = S.h; $('fit').classList.toggle('on', S.fit);
+  const free = (S.rb - S.ra) - (b - a); $('pan').value = free > 0 ? Math.round(1000 * (a - S.ra) / free) : 0; $('pan').disabled = free <= 0;
+}
+let drag = null;
+ov.addEventListener('mousemove', e => {
+  if (!fr) return; const r = ov.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  o.clearRect(0, 0, ov.width, ov.height);
+  if (pick) { const X1 = fr.sx(pick.x), X2 = Math.min(ML + fr.pw, Math.max(ML, mx)); o.fillStyle = 'rgba(59,74,140,.18)'; o.fillRect(Math.min(X1, X2), MT, Math.abs(X2 - X1), fr.ph); $('cur').textContent = '| stretch: ' + Math.min(pick.x, xAt(mx)).toFixed(0) + ' to ' + Math.max(pick.x, xAt(mx)).toFixed(0); return; }
+  if (drag) { const dx = (mx - drag.x) / fr.pw * (drag.b - drag.a); setView(drag.a - dx, drag.b - drag.a); draw(); return; }
+  ov.style.cursor = S.placing ? 'crosshair' : weldNear(mx) >= 0 ? 'pointer' : '';
+  if (mx < ML || mx > ML + fr.pw || my < MT || my > MT + fr.ph) { $('cur').textContent = ''; return; }
+  const x = fr.a + (mx - ML) / fr.pw * (fr.b - fr.a), v = fr.lo + (MT + fr.ph - my) / fr.ph * (fr.hi - fr.lo), r0 = Math.round(v / S.gap); if (!fr.V.length) return; const c = fr.V[Math.max(0, Math.min(fr.V.length - 1, r0))];
+  $('cur').textContent = '| cursor: ' + NAMES[c] + ' @ ' + G.odo + ' ' + x.toFixed(1) + ' (' + logAt(x).name + ')';
+  o.strokeStyle = 'rgba(59,74,140,.5)'; o.beginPath(); o.moveTo(Math.round(mx) + .5, MT); o.lineTo(Math.round(mx) + .5, MT + fr.ph); o.stroke();
+  const yy = fr.sy(fr.V.indexOf(c) * S.gap); o.strokeStyle = 'rgba(59,74,140,.25)'; o.beginPath(); o.moveTo(ML, yy); o.lineTo(ML + fr.pw, yy); o.stroke();
+  o.font = '11px Segoe UI,system-ui,sans-serif'; const l1 = NAMES[c], l2 = G.odo + ' ' + x.toFixed(1), w = Math.max(o.measureText(l1).width, o.measureText(l2).width) + 10;
+  let bx = mx + 10; if (bx + w > ML + fr.pw) bx = mx - 10 - w; const by = Math.max(MT, yy - 34);
+  o.fillStyle = COL(c); o.fillRect(bx, by, w, 30); o.fillStyle = '#fff'; o.textAlign = 'left'; o.textBaseline = 'top'; o.fillText(l1, bx + 5, by + 3); o.fillText(l2, bx + 5, by + 16);
+});
+ov.addEventListener('mouseleave', () => { o.clearRect(0, 0, ov.width, ov.height); $('cur').textContent = ''; drag = null; });
+let pick = null;
+const xAt = mx => fr.a + Math.min(1, Math.max(0, (mx - ML) / fr.pw)) * (fr.b - fr.a);
+ov.addEventListener('mousedown', e => { const r = ov.getBoundingClientRect(), mx = e.clientX - r.left; S.msg = ''; if (S.placing && fr && mx >= ML && mx <= ML + fr.pw) { S.placing = false; addWelds([Math.round(xAt(mx))], ' at ' + G.odo + ' ' + Math.round(xAt(mx))); return; } if (S.picking || S.pickWave || e.shiftKey) { pick = { x: xAt(mx) }; return; } drag = { x: mx, a: S.a, b: S.b }; });
+window.addEventListener('mouseup', e => {
+  const d = drag; drag = null;
+  if (d && !pick && fr) { const r = ov.getBoundingClientRect(), mx = e.clientX - r.left; if (Math.abs(mx - d.x) < 3) { const k = weldNear(mx); if (k >= 0 || S.weldIdx >= 0) { S.weldIdx = k; draw(); } } return; }
+  if (!pick || !fr) return; const r = ov.getBoundingClientRect(), x2 = xAt(e.clientX - r.left), A = Math.min(pick.x, x2), B = Math.max(pick.x, x2); pick = null;
+  o.clearRect(0, 0, ov.width, ov.height); $('cur').textContent = '';
+  if (B - A < G.step * 3) return;
+  if (S.pickWave) { $('xFrom').value = A.toFixed(0); $('xTo').value = B.toFixed(0); S.pickWave = false; addWave(); return; }
+  $('zFrom').value = A.toFixed(0); $('zTo').value = B.toFixed(0); S.picking = false; addZone();
+});
+ov.addEventListener('dblclick', () => { S.a = S.ra; S.b = S.rb; draw(); });
+ov.addEventListener('wheel', e => {
+  e.preventDefault(); if (!fr) return; const r = ov.getBoundingClientRect(), mx = e.clientX - r.left, frac = Math.min(1, Math.max(0, (mx - ML) / fr.pw)), x = fr.a + frac * (fr.b - fr.a);
+  const sp = (fr.b - fr.a) * (e.deltaY > 0 ? 1.25 : 0.8); setView(x - frac * Math.max(Math.min(minSpan(), S.rb - S.ra), Math.min(S.rb - S.ra, sp)), sp); draw();
+}, { passive: false });
+window.addEventListener('resize', draw);
+}
+</script></body></html>
